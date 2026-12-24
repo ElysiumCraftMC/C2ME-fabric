@@ -129,6 +129,7 @@ public class ConfigSystem {
                     } catch (NumberFormatException e) {
                         LOGGER.warn("Invalid configured value: {} -> {}", this.key, configured);
                         CONFIG.remove(this.key);
+                        isDefaultValue = true;
                     }
                 }
             } else {
@@ -139,6 +140,7 @@ public class ConfigSystem {
             if (this.incompatibilityDetected) return incompatibleDef;
             long configLong = isDefaultValue ? def : CONFIG.getLong(this.key);
             if (checkConfig(configLong, checks)) {
+                if (!isDefaultValue) logChanged(def, configLong);
                 return configLong;
             } else {
                 CONFIG.remove(this.key);
@@ -168,6 +170,7 @@ public class ConfigSystem {
                     } catch (BooleanUtils.BooleanFormatException e) {
                         LOGGER.warn("Invalid configured value: {} -> {}", this.key, configured);
                         CONFIG.remove(this.key);
+                        isDefaultValue = true;
                     }
                 }
             } else {
@@ -175,7 +178,9 @@ public class ConfigSystem {
             }
             generateDefaultEntry(def, incompatibleDef);
 
-            return this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.get(this.key));
+            final boolean value = this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.get(this.key));
+            if (!isDefaultValue) logChanged(def, value);
+            return value;
         }
 
         public <T extends Enum<T>> T getEnum(Class<T> enumClass, T def, T incompatibleDef) {
@@ -192,6 +197,7 @@ public class ConfigSystem {
                     } catch (IllegalArgumentException e) {
                         LOGGER.warn("Invalid configured value: {} -> {}", this.key, configured);
                         CONFIG.remove(this.key);
+                        isDefaultValue = true;
                     }
                 }
             } else {
@@ -199,7 +205,9 @@ public class ConfigSystem {
             }
             generateDefaultEntry(def, incompatibleDef);
 
-            return this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.getEnum(this.key, enumClass));
+            final T value = this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.getEnum(this.key, enumClass));
+            if (!isDefaultValue) logChanged(def, value);
+            return value;
         }
 
         public String getString(String def, String incompatibleDef) {
@@ -218,7 +226,9 @@ public class ConfigSystem {
             }
             generateDefaultEntry(def, incompatibleDef);
 
-            return this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.get(this.key));
+            final String value = this.incompatibilityDetected ? incompatibleDef : (isDefaultValue ? def : CONFIG.get(this.key));
+            if (!isDefaultValue) logChanged(def, value);
+            return value;
         }
 
         private void findModDefinedIncompatibility() {
@@ -260,6 +270,10 @@ public class ConfigSystem {
             } else {
                 CONFIG.setComment(this.key, comment);
             }
+        }
+
+        private void logChanged(Object def, Object value) {
+            LOGGER.info("Config {} changed from {} to {}", this.key, def, value);
         }
 
         private void markVisited() {

@@ -13,6 +13,7 @@ import net.minecraft.world.chunk.ChunkNibbleArray;
 import net.minecraft.world.chunk.light.ChunkLightingView;
 import net.minecraft.world.chunk.light.LightingProvider;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,11 +23,12 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public class AsyncSerializationManager {
+
+    public static final boolean DEBUG = Boolean.getBoolean("c2me.chunkio.debug");
 
     private static final Logger LOGGER = LoggerFactory.getLogger("C2ME Async Serialization Manager");
 
@@ -58,12 +60,14 @@ public class AsyncSerializationManager {
         public final Set<BlockPos> blockEntityPositions;
         public final Map<BlockPos, BlockEntity> blockEntities;
         public final Map<BlockPos, NbtCompound> pendingBlockEntityNbtsPacked;
-        private final AtomicBoolean isOpen = new AtomicBoolean(false);
 
+        /**
+         * @param previous an earlier attempt to save the same unloaded chunk if any, as light data is only available for the first one
+         */
         @SuppressWarnings("unchecked")
-        public Scope(Chunk chunk, ServerWorld world) {
+        public Scope(Chunk chunk, ServerWorld world, @Nullable Scope previous) {
             this.pos = chunk.getPos();
-            this.lighting = Arrays.stream(LightType.values()).map(type -> new CachedLightingView(world.getLightingProvider(), chunk.getPos(), type)).collect(Collectors.toMap(CachedLightingView::getLightType, Function.identity()));
+            this.lighting = previous != null ? previous.lighting : Arrays.stream(LightType.values()).map(type -> new CachedLightingView(world.getLightingProvider(), chunk.getPos(), type)).collect(Collectors.toMap(CachedLightingView::getLightType, Function.identity()));
             this.blockEntityPositions = chunk.getBlockEntityPositions();
             this.blockEntities = this.blockEntityPositions.stream().map(chunk::getBlockEntity).filter(Objects::nonNull).filter(blockEntity -> !blockEntity.isRemoved()).collect(Collectors.toMap(BlockEntity::getPos, Function.identity()));
             {
@@ -79,13 +83,9 @@ public class AsyncSerializationManager {
             }
             final HashSet<BlockPos> blockPos = new HashSet<>(this.blockEntities.keySet());
             blockPos.addAll(this.pendingBlockEntityNbtsPacked.keySet());
-            if (this.blockEntityPositions.size() != blockPos.size()) {
+            if (DEBUG && this.blockEntityPositions.size() != blockPos.size()) {
                 LOGGER.warn("Block entities size mismatch! expected {} but got {}", this.blockEntityPositions.size(), blockPos.size());
             }
-        }
-
-        public void open() {
-            if (!isOpen.compareAndSet(false, true)) throw new IllegalStateException("Cannot use scope twice");
         }
 
         private static final class CachedLightingView implements ChunkLightingView {

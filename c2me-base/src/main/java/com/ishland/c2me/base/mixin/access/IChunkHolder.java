@@ -5,6 +5,7 @@ import net.minecraft.server.world.ThreadedAnvilChunkStorage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 @Mixin(ChunkHolder.class)
@@ -12,5 +13,8 @@ public interface IChunkHolder {
 
     @Invoker
     void invokeTick(ThreadedAnvilChunkStorage chunkStorage, Executor executor);
+
+    @Invoker
+    void invokeCombineSavingFuture(String thenDesc, CompletableFuture<?> then);
 
 }

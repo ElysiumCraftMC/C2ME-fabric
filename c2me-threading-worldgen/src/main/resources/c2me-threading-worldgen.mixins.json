@@ -5,14 +5,13 @@
   "plugin": "com.ishland.c2me.base.common.ModuleMixinPlugin",
   "mixins": [
     "MixinChunkGenerator",
+    "MixinChunkHolder",
     "MixinChunkRegion",
     "MixinChunkStatus",
-    "MixinChunkTicketManager",
-    "MixinChunkTicketManagerDistanceFromNearestPlayerTracker",
     "MixinNoiseChunkGenerator",
     "MixinServerWorld",
     "MixinThreadedAnvilChunkStorage",
-    "cancellation.MixinChunkHolder",
+    "cancellation.MixinThreadedAnvilChunkStorage",
     "progresslogger.MixinWorldGenerationProgressLogger"
   ]
 }

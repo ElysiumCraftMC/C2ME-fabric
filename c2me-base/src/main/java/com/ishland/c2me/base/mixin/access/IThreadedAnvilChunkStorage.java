@@ -4,6 +4,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.server.world.ChunkHolder;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.server.world.ThreadedAnvilChunkStorage;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.thread.ThreadExecutor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
@@ -25,5 +27,14 @@ public interface IThreadedAnvilChunkStorage {
 
     @Invoker
     boolean invokeSave(ChunkHolder chunkHolder);
+
+    @Invoker
+    void invokeReleaseLightTicket(ChunkPos pos);
+
+    @Accessor
+    ThreadExecutor<Runnable> getMainThreadExecutor();
+
+    @Invoker
+    void invokeOnChunkStatusChange(ChunkPos chunkPos, ChunkHolder.LevelType levelType);
 
 }

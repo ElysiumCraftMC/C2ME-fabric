@@ -4,6 +4,9 @@ accessible    class    net/minecraft/world/gen/surfacebuilder/MaterialRules$Mate
 accessible    class    net/minecraft/world/gen/surfacebuilder/MaterialRules$SequenceBlockStateRule
 accessible    class    net/minecraft/world/gen/surfacebuilder/MaterialRules$SequenceMaterialRule
 accessible    class    net/minecraft/world/gen/surfacebuilder/MaterialRules$BlockStateRule
+accessible    class    net/minecraft/world/gen/blockpredicate/CombinedBlockPredicate
+accessible    class    net/minecraft/world/gen/blockpredicate/AllOfBlockPredicate
+accessible    class    net/minecraft/world/gen/blockpredicate/AnyOfBlockPredicate
 
 accessible    method    net/minecraft/nbt/NbtCompound                                                  <init>              (Ljava/util/Map;)V
 accessible    method    net/minecraft/nbt/NbtList                                                      <init>              (Ljava/util/List;B)V

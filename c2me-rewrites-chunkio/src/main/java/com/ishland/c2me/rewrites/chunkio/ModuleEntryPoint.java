@@ -8,6 +8,6 @@ public class ModuleEntryPoint {
     private static final boolean enabled = new ConfigSystem.ConfigAccessor()
             .key("ioSystem.replaceImpl")
             .comment("Whether to use the optimized implementation of IO system")
-            .getBoolean(!PlatformDependent.isWindows(), false);
+            .getBoolean(!PlatformDependent.isWindows() && com.ishland.c2me.base.ModuleEntryPoint.globalExecutorParallelism >= 2, false);
 
 }

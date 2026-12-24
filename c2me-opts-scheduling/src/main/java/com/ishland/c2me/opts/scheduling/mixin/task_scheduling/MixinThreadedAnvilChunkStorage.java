@@ -2,13 +2,9 @@ package com.ishland.c2me.opts.scheduling.mixin.task_scheduling;
 
 import com.ishland.c2me.opts.scheduling.common.IThreadedAnvilChunkStorage;
 import net.minecraft.server.world.ChunkHolder;
-import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.server.world.ThreadedAnvilChunkStorage;
-import net.minecraft.util.Util;
-import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.thread.ThreadExecutor;
-import net.minecraft.world.chunk.ChunkStatus;
 import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,7 +25,6 @@ public class MixinThreadedAnvilChunkStorage implements IThreadedAnvilChunkStorag
     private ServerWorld world;
     @Shadow @Final private ThreadExecutor<Runnable> mainThreadExecutor;
 
-    @Shadow @Final private ThreadedAnvilChunkStorage.TicketManager ticketManager;
     private final Executor mainInvokingExecutor = runnable -> {
         if (this.world.getServer().isOnThread()) {
             runnable.run();
@@ -51,19 +46,8 @@ public class MixinThreadedAnvilChunkStorage implements IThreadedAnvilChunkStorag
         return completableFuture.thenApplyAsync(fn, this.mainInvokingExecutor);
     }
 
-    /**
-     * @author ishland
-     * @reason reduce scheduling overhead with mainInvokingExecutor
-     */
-    @Overwrite
-    public void releaseLightTicket(ChunkPos pos) {
-        // TODO [VanilaCopy]
-        this.mainInvokingExecutor.execute(Util.debugRunnable(() -> {
-            this.ticketManager.removeTicketWithLevel(ChunkTicketType.LIGHT, pos, 33 + ChunkStatus.getDistanceFromFull(ChunkStatus.LIGHT), pos);
-        }, () -> {
-            return "release light ticket " + pos;
-        }));
-    }
+    // releaseLightTicket must not use mainInvokingExecutor:
+    // tickets are added through mainThreadExecutor when off-thread, so the ticket could be released before it is added and never expire
 
     // private synthetic method_17252(Lnet/minecraft/server/world/ChunkHolder;Ljava/lang/Runnable;)V
     /**

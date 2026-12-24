@@ -17,7 +17,7 @@ loom {
             runDir getRootProject().getProjectDir().toPath().relativize(project.getBuildDir().toPath()).resolve("testServer").toString()
             source sourceSets.testmod
             vmArgs "-Dc2me.base.config.override.ioSystem.replaceImpl=true",
-                    "-Dc2me.base.config.override.asyncScheduling.enabled=true",
+                    "-Dc2me.base.config.override.threadedWorldGen.asyncScheduling=true",
                     "-Dcom.ishland.c2me.mixin.doAudit=true",
                     "--add-modules",
                     "jdk.incubator.vector"

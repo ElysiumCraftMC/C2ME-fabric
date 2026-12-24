@@ -2,7 +2,7 @@
   "parent": "c2me.mixins.json",
   "required": true,
   "package": "com.ishland.c2me.base.mixin",
-  "plugin": "com.ishland.c2me.base.common.ModuleMixinPlugin",
+  "plugin": "com.ishland.c2me.base.TheMixinPlugin",
   "mixins": [
     "access.IAquiferSamplerFluidLevel",
     "access.IAtomicSimpleRandomDeriver",
@@ -10,8 +10,10 @@
     "access.IBlockEntity",
     "access.IChunkGenerator",
     "access.IChunkHolder",
+    "access.IChunkNoiseSamplerNoiseInterpolator",
     "access.IChunkTicket",
     "access.IChunkTicketManager",
+    "access.IChunkTicketManagerDistanceFromNearestPlayerTracker",
     "access.IChunkTicketManagerNearbyChunkTicketUpdater",
     "access.IMultiNoiseBiomeSource",
     "access.INbtCompound",
@@ -30,6 +32,8 @@
     "access.IXoroshiro128PlusPlusRandomDeriver",
     "access.IXoroshiro128PlusPlusRandomImpl",
     "priority.MixinServerChunkManager",
+    "scheduler.MixinChunkTicketManager",
+    "scheduler.MixinThreadedAnvilChunkStorage",
     "util.log4j2shutdownhookisnomore.MixinMain",
     "util.log4j2shutdownhookisnomore.MixinMinecraftDedicatedServer"
   ]

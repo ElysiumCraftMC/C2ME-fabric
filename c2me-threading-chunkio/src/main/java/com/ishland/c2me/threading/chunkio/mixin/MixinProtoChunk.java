@@ -9,12 +9,16 @@ import org.spongepowered.asm.mixin.Unique;
 
 import java.util.BitSet;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @Mixin(ProtoChunk.class)
 public class MixinProtoChunk implements ProtoChunkExtension {
 
     @Unique
     private boolean needBlending = false;
+
+    @Unique
+    private CompletableFuture<Void> c2me$mainThreadLoadFuture = CompletableFuture.completedFuture(null);
 
     @Override
     public void setBlendingInfo(ChunkPos pos, List<BitSet> bitSets) {
@@ -54,4 +58,15 @@ public class MixinProtoChunk implements ProtoChunkExtension {
     public boolean getNeedBlending() {
         return needBlending;
     }
+
+    @Override
+    public void c2me$setMainThreadLoadFuture(CompletableFuture<Void> future) {
+        this.c2me$mainThreadLoadFuture = future;
+    }
+
+    @Override
+    public CompletableFuture<Void> c2me$getMainThreadLoadFuture() {
+        return this.c2me$mainThreadLoadFuture;
+    }
+
 }

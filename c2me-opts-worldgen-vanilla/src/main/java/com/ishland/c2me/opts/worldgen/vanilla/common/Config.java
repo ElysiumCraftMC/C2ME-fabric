@@ -18,6 +18,16 @@ public class Config {
                     This is no longer included in lithium-fabric\s
                     (may cause incompatibility with other mods)
                     """)
+            .incompatibleMod("biolith", "*")
+            .getBoolean(true, false);
+
+    public static final boolean optimizeStructureWeightSampler = new ConfigSystem.ConfigAccessor()
+            .key("vanillaWorldGenOptimizations.optimizeStructureWeightSampler")
+            .comment("""
+                    Whether to enable StructureWeightSampler optimizations to accelerate world generation
+                    """)
+            .incompatibleMod("porting_lib", "*")
+            .incompatibleMod("twilightforest", "*")
             .getBoolean(true, false);
 
 }

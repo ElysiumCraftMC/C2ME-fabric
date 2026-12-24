@@ -71,6 +71,21 @@ public class Updaters {
                 break;
             }
         }
+        migrateRenamedOptions(config);
+    }
+
+    /**
+     * Not using the config version here as newer minecraft versions reset the config if the version is higher than theirs
+     */
+    private static void migrateRenamedOptions(Config config) {
+        final Object asyncScheduling = config.get("asyncScheduling.enabled");
+        if (asyncScheduling instanceof Boolean && !config.contains("threadedWorldGen.asyncScheduling")) {
+            config.set("threadedWorldGen.asyncScheduling", asyncScheduling);
+        }
+        final Object doMidTickChunkTasks = config.get("generalOptimizations.doMidTickChunkTasks");
+        if (doMidTickChunkTasks == Boolean.FALSE && !config.contains("generalOptimizations.midTickChunkTasksInterval")) {
+            config.set("generalOptimizations.midTickChunkTasksInterval", -1);
+        }
     }
 
 }
