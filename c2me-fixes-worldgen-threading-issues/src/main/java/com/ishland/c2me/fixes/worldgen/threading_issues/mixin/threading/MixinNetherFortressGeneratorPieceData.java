@@ -1,35 +1,29 @@
 package com.ishland.c2me.fixes.worldgen.threading_issues.mixin.threading;
 
-import com.ishland.c2me.fixes.worldgen.threading_issues.common.INetherFortressGeneratorPieceData;
+import com.ishland.c2me.fixes.worldgen.threading_issues.common.XPieceDataExtension;
 import net.minecraft.structure.NetherFortressGenerator;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-import java.util.concurrent.atomic.AtomicInteger;
-
 @Mixin(NetherFortressGenerator.PieceData.class)
-public class MixinNetherFortressGeneratorPieceData implements INetherFortressGeneratorPieceData {
+public class MixinNetherFortressGeneratorPieceData implements XPieceDataExtension {
 
-    private final AtomicInteger generatedCountAtomic = new AtomicInteger();
+    @Unique
+    private final ThreadLocal<Integer> generatedCountThreadLocal = ThreadLocal.withInitial(() -> 0);
 
     @Dynamic
-    @Redirect(method = "*", at = @At(value = "FIELD", target = "Lnet/minecraft/structure/NetherFortressGenerator$PieceData;generatedCount:I", opcode = Opcodes.GETFIELD))
+    @Redirect(method = "*", at = @At(value = "FIELD", target = "Lnet/minecraft/structure/NetherFortressGenerator$PieceData;generatedCount:I", opcode = Opcodes.GETFIELD), require = 2)
     private int redirectGetGeneratedCount(NetherFortressGenerator.PieceData pieceData) {
-        return this.generatedCountAtomic.get();
-    }
-
-    @SuppressWarnings("MixinAnnotationTarget")
-    @Dynamic
-    @Redirect(method = "*", at = @At(value = "FIELD", target = "Lnet/minecraft/structure/NetherFortressGenerator$PieceData;generatedCount:I", opcode = Opcodes.PUTFIELD), require = 0)
-    private void redirectSetGeneratedCount(NetherFortressGenerator.PieceData pieceData, int value) {
-        this.generatedCountAtomic.set(value);
+        return this.generatedCountThreadLocal.get();
     }
 
     @Override
-    public AtomicInteger getGeneratedCountAtomic() {
-        return this.generatedCountAtomic;
+    public ThreadLocal<Integer> c2me$getGeneratedCountThreadLocal() {
+        return this.generatedCountThreadLocal;
     }
+
 }

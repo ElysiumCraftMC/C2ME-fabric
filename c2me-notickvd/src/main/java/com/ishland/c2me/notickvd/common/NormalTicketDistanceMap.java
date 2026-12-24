@@ -7,24 +7,21 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.server.world.ChunkTicket;
-import net.minecraft.server.world.ChunkTicketManager;
 import net.minecraft.util.collection.SortedArraySet;
 import net.minecraft.world.ChunkPosDistanceLevelPropagator;
 
 public class NormalTicketDistanceMap extends ChunkPosDistanceLevelPropagator {
-    private final ChunkTicketManager chunkTicketManager;
     private final Long2IntOpenHashMap distanceMap = new Long2IntOpenHashMap();
     private final Long2ObjectOpenHashMap<SortedArraySet<ChunkTicket<?>>> ticketsByPosition = new Long2ObjectOpenHashMap<>();
 
-    public NormalTicketDistanceMap(ChunkTicketManager chunkTicketManager) {
+    public NormalTicketDistanceMap() {
         super(33 + 2, 16, 256);
-        this.chunkTicketManager = chunkTicketManager;
         distanceMap.defaultReturnValue(33 + 2);
     }
 
     @Override
     protected int getInitialLevel(long id) {
-        SortedArraySet<ChunkTicket<?>> sortedArraySet = ((com.ishland.c2me.base.mixin.access.IChunkTicketManager) chunkTicketManager).getTicketsByPosition().get(id);
+        SortedArraySet<ChunkTicket<?>> sortedArraySet = this.ticketsByPosition.get(id);
         if (sortedArraySet != null) {
             if (sortedArraySet.isEmpty()) return Integer.MAX_VALUE;
             for (ChunkTicket<?> next : sortedArraySet) {

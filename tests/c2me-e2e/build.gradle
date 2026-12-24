@@ -1,0 +1,44 @@
+evaluationDependsOn(":tests")
+
+def testServerDir = file("${buildDir}/testServer")
+
+loom {
+    runs {
+        e2eC2MEServer {
+            server()
+            runDir "build/testServer"
+            source sourceSets.main
+            vmArgs "-Xmx2G",
+                    "-Dc2me.base.config.override.globalExecutorParallelism=6",
+                    "-Dc2me.base.config.override.threadedWorldGen.enabled=true",
+                    "-Dc2me.base.config.override.ioSystem.replaceImpl=true",
+                    "-Dc2me.base.config.override.threadedWorldGen.asyncScheduling=true",
+                    "-Dcom.ishland.c2me.mixin.doAudit=true"
+            if (project.hasProperty("e2e.only")) vmArgs "-Dc2me.e2e.only=" + project.property("e2e.only")
+        }
+    }
+}
+
+afterEvaluate {
+    runE2eC2MEServer.configure {
+        doFirst {
+            delete testServerDir
+            mkdir testServerDir
+            new File(testServerDir, "eula.txt").text = "eula=true\n"
+            new File(testServerDir, "server.properties").text = "level-seed=c2metest\nserver-port=0\nonline-mode=false\nview-distance=5\nmax-tick-time=-1\n"
+        }
+    }
+
+    migrateMappings.onlyIf { false }
+}
+
+dependencies {
+    implementation project(":").sourceSets.main.output
+    afterEvaluate {
+        (rootProject.subprojects - project(":tests")).forEach {
+            if (it.parent != project(":")) return
+
+            implementation project(path: ":${it.name}", configuration: "namedElements")
+        }
+    }
+}

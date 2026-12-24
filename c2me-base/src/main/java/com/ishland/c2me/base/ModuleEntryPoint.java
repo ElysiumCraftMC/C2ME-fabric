@@ -39,6 +39,25 @@ public class ModuleEntryPoint {
                     """.indent(1))
             .getString(DEFAULT_EXPRESSION, DEFAULT_EXPRESSION);
 
+    public static final long threadPoolPriority = new ConfigSystem.ConfigAccessor()
+            .key("threadPoolPriority")
+            .comment("""
+
+                    Sets the thread priority for worker threads, from 1 (lowest) to 10 (highest)
+                    """.indent(1))
+            .getLong(Thread.NORM_PRIORITY - 1, Thread.NORM_PRIORITY - 1, ConfigSystem.LongChecks.POSITIVE_VALUES_ONLY);
+
+    public static final boolean disableLoggingShutdownHook = new ConfigSystem.ConfigAccessor()
+            .key("fixes.disableLoggingShutdownHook")
+            .comment("""
+
+                    Whether to disable the shutdown hook of log4j2 on dedicated servers.
+                    Enabling this also makes the JVM exit when the dedicated server is considered fully shut down.
+                    This option has no effect on client-side.
+                    """.indent(1))
+            .incompatibleMod("textile_backup", "*")
+            .getBoolean(true, false);
+
     public static final int defaultParallelism;
 
     private static int tryEvaluateExpression(String expression) {
@@ -76,12 +95,13 @@ public class ModuleEntryPoint {
     public static final long globalExecutorParallelism;
 
     static {
+        final int defaultEval = tryEvaluateExpression(DEFAULT_EXPRESSION);
         int value;
         try {
             value = tryEvaluateExpression(defaultGlobalExecutorParallelismExpression);
         } catch (Throwable t) {
             ConfigSystem.LOGGER.error("Failed to evaluate defaultGlobalExecutorParallelismExpression, falling back to default value", t);
-            value = tryEvaluateExpression(DEFAULT_EXPRESSION);
+            value = defaultEval;
         }
 
         defaultParallelism = value;
@@ -89,6 +109,8 @@ public class ModuleEntryPoint {
                 .key("globalExecutorParallelism")
                 .comment("Configures the parallelism of global executor")
                 .getLong(value, value, ConfigSystem.LongChecks.THREAD_COUNT);
+
+        ConfigSystem.LOGGER.info("Global Executor Parallelism: {} configured, {} evaluated, {} default evaluated", globalExecutorParallelism, defaultParallelism, defaultEval);
     }
 
 //    public static int getDefaultGlobalExecutorParallelism() {

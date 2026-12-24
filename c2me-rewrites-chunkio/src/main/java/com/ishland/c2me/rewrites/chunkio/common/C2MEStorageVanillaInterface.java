@@ -1,6 +1,7 @@
 package com.ishland.c2me.rewrites.chunkio.common;
 
 import com.google.common.base.Preconditions;
+import com.ishland.c2me.base.common.theinterface.IPendingWriteCounter;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.scanner.NbtScanner;
 import net.minecraft.util.math.ChunkPos;
@@ -10,16 +11,14 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.IntSupplier;
-import java.util.function.LongFunction;
 
-public class C2MEStorageVanillaInterface extends StorageIoWorker {
+public class C2MEStorageVanillaInterface extends StorageIoWorker implements IPendingWriteCounter {
 
     private final C2MEStorageThread backend;
 
-    public C2MEStorageVanillaInterface(Path directory, boolean dsync, String name, LongFunction<IntSupplier> priorityProvider) {
+    public C2MEStorageVanillaInterface(Path directory, boolean dsync, String name) {
         super(null, dsync, name);
-        this.backend = new C2MEStorageThread(directory, dsync, name, priorityProvider);
+        this.backend = new C2MEStorageThread(directory, dsync, name);
     }
 
     @Override
@@ -35,13 +34,18 @@ public class C2MEStorageVanillaInterface extends StorageIoWorker {
 
     @Override
     public CompletableFuture<Void> completeAll(boolean sync) {
-        return this.backend.flush(true);
+        return this.backend.flush(sync);
     }
 
     @Override
     public CompletableFuture<Void> scanChunk(ChunkPos pos, NbtScanner scanner) {
         Preconditions.checkNotNull(scanner, "scanner");
         return this.backend.getChunkData(pos.toLong(), scanner).thenApply(unused -> null);
+    }
+
+    @Override
+    public int c2me$getPendingWriteCount() {
+        return this.backend.getPendingWriteCount();
     }
 
     @Override

@@ -6,6 +6,8 @@
   "mixins": [
     "aquifer.MixinAquiferSamplerImpl",
     "aquifer.MixinNoiseChunkGenerator",
-    "the_end_biome_cache.MixinTheEndBiomeSource"
+    "structure_weight_sampler.MixinStructureWeightSampler",
+    "the_end_biome_cache.MixinTheEndBiomeSource",
+    "tlcache.MixinBlock"
   ]
 }

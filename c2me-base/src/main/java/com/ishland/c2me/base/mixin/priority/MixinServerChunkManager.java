@@ -1,9 +1,10 @@
 package com.ishland.c2me.base.mixin.priority;
 
 import com.ishland.c2me.base.common.scheduler.ISyncLoadManager;
-import com.ishland.c2me.base.common.scheduler.PriorityUtils;
+import com.ishland.c2me.base.common.scheduler.IVanillaChunkManager;
 import net.minecraft.server.world.ChunkHolder;
 import net.minecraft.server.world.ServerChunkManager;
+import net.minecraft.server.world.ThreadedAnvilChunkStorage;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkStatus;
@@ -15,7 +16,10 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.function.BooleanSupplier;
 
 @Mixin(ServerChunkManager.class)
 public abstract class MixinServerChunkManager implements ISyncLoadManager {
@@ -31,19 +35,25 @@ public abstract class MixinServerChunkManager implements ISyncLoadManager {
     @Nullable
     protected abstract ChunkHolder getChunkHolder(long pos);
 
+    @Shadow
+    @Final
+    public ThreadedAnvilChunkStorage threadedAnvilChunkStorage;
+
     @Unique
     private volatile ChunkPos currentSyncLoadChunk = null;
 
+    // getChunkBlocking is added by lithium
     @Dynamic
-    @Inject(method = {
+    @Redirect(method = {
             "getChunk(IILnet/minecraft/world/chunk/ChunkStatus;Z)Lnet/minecraft/world/chunk/Chunk;",
             "getChunkBlocking(IILnet/minecraft/world/chunk/ChunkStatus;Z)Lnet/minecraft/world/chunk/Chunk;"},
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerChunkManager$MainThreadExecutor;runTasks(Ljava/util/function/BooleanSupplier;)V", shift = At.Shift.BEFORE), require = 0)
-    private void beforeAwaitChunk(int x, int z, ChunkStatus leastStatus, boolean create, CallbackInfoReturnable<Chunk> cir) {
-        if (Thread.currentThread() != this.serverThread) return;
-
-        this.currentSyncLoadChunk = new ChunkPos(x, z);
-        PriorityUtils.notifyPriorityChange();
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerChunkManager$MainThreadExecutor;runTasks(Ljava/util/function/BooleanSupplier;)V"), require = 0)
+    private void prioritizeAwaitedChunk(ServerChunkManager.MainThreadExecutor instance, BooleanSupplier isDone, int x, int z, ChunkStatus leastStatus, boolean create) {
+        if (Thread.currentThread() == this.serverThread && !isDone.getAsBoolean()) {
+            this.currentSyncLoadChunk = new ChunkPos(x, z);
+            ((IVanillaChunkManager) this.threadedAnvilChunkStorage).c2me$getSchedulingManager().setCurrentSyncLoad(this.currentSyncLoadChunk);
+        }
+        instance.runTasks(isDone);
     }
 
     @Inject(method = "getChunk(IILnet/minecraft/world/chunk/ChunkStatus;Z)Lnet/minecraft/world/chunk/Chunk;", at = @At("RETURN"))
@@ -52,7 +62,7 @@ public abstract class MixinServerChunkManager implements ISyncLoadManager {
 
         if (this.currentSyncLoadChunk != null) {
             this.currentSyncLoadChunk = null;
-            PriorityUtils.notifyPriorityChange();
+            ((IVanillaChunkManager) this.threadedAnvilChunkStorage).c2me$getSchedulingManager().setCurrentSyncLoad(null);
         }
     }
 

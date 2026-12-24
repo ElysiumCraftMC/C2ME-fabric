@@ -1,15 +1,12 @@
 package com.ishland.c2me.rewrites.chunkio.common;
 
-import com.ishland.c2me.base.ModuleEntryPoint;
 import com.ishland.c2me.base.common.GlobalExecutors;
-import com.ishland.c2me.base.common.scheduler.PriorityUtils;
 import com.ishland.c2me.base.common.util.SneakyThrow;
 import com.ishland.c2me.base.mixin.access.IRegionBasedStorage;
 import com.ishland.c2me.base.mixin.access.IRegionFile;
 import com.ishland.c2me.opts.chunkio.common.ConfigConstants;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtIo;
@@ -17,7 +14,6 @@ import net.minecraft.nbt.scanner.NbtScanner;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.storage.RegionBasedStorage;
 import net.minecraft.world.storage.RegionFile;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,21 +22,17 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
-import java.util.Queue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
-import java.util.concurrent.PriorityBlockingQueue;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
-import java.util.function.IntSupplier;
-import java.util.function.LongFunction;
 
 public class C2MEStorageThread extends Thread {
 
@@ -52,12 +44,14 @@ public class C2MEStorageThread extends Thread {
     private final CompletableFuture<Void> closeFuture = new CompletableFuture<>();
 
     private final RegionBasedStorage storage;
-    private final LongFunction<IntSupplier> priorityProvider;
     private final Long2ObjectLinkedOpenHashMap<NbtCompound> writeBacklog = new Long2ObjectLinkedOpenHashMap<>();
+    /**
+     * Data that is not on disk yet. A key mapped to null means that the chunk is pending removal.
+     */
     private final Long2ObjectOpenHashMap<NbtCompound> cache = new Long2ObjectOpenHashMap<>();
-    private final Queue<ReadRequest> pendingReadRequests;
-    private final Semaphore readSemaphore = new Semaphore((int) ModuleEntryPoint.globalExecutorParallelism + 1);
-    private final ConcurrentLinkedQueue<WriteRequest> pendingWriteRequests = new ConcurrentLinkedQueue<>();
+    /**
+     * Reads and writes are submitted through this queue to guarantee that a read always observes the writes issued before it
+     */
     private final ConcurrentLinkedQueue<Runnable> pendingTasks = new ConcurrentLinkedQueue<>();
     private final Executor executor = command -> {
         if (Thread.currentThread() == this) {
@@ -68,15 +62,10 @@ public class C2MEStorageThread extends Thread {
         }
     };
     private final ObjectArraySet<CompletableFuture<Void>> writeFutures = new ObjectArraySet<>();
+    private final AtomicInteger pendingWriteCount = new AtomicInteger();
 
-    public C2MEStorageThread(Path directory, boolean dsync, String name, LongFunction<IntSupplier> priorityProvider) {
+    public C2MEStorageThread(Path directory, boolean dsync, String name) {
         this.storage = new RegionBasedStorage(directory, dsync);
-        this.priorityProvider = priorityProvider;
-        if (this.priorityProvider != null) {
-            this.pendingReadRequests = new PriorityBlockingQueue<>();
-        } else {
-            this.pendingReadRequests = new ConcurrentLinkedQueue<>();
-        }
         this.setName("C2ME Storage #%d".formatted(SERIAL.incrementAndGet()));
         this.setDaemon(true);
         this.setUncaughtExceptionHandler((t, e) -> LOGGER.error("Thread %s died".formatted(t), e));
@@ -86,10 +75,7 @@ public class C2MEStorageThread extends Thread {
     @Override
     public void run() {
         while (true) {
-            boolean hasWork = false;
-            hasWork = handleTasks() || hasWork;
-            hasWork = handlePendingWrites() || hasWork;
-            hasWork = handlePendingReads() || hasWork;
+            boolean hasWork = handleTasks();
             hasWork = writeBacklog() || hasWork;
 
             runWriteFutureGC();
@@ -105,7 +91,7 @@ public class C2MEStorageThread extends Thread {
                     this.closeFuture.complete(null);
                     break;
                 } else {
-                    LockSupport.parkNanos("Waiting for tasks", 10_000_000);
+                    LockSupport.park("Waiting for tasks"); // unparked by the executor and close()
                 }
             }
         }
@@ -124,8 +110,11 @@ public class C2MEStorageThread extends Thread {
             future.completeExceptionally(new CancellationException());
             return future.thenApply(Function.identity());
         }
-        this.pendingReadRequests.add(new ReadRequest(pos, future, scanner, this.priorityProvider != null ? this.priorityProvider.apply(pos) : null));
-        LockSupport.unpark(this);
+        this.executor.execute(() -> {
+            if (!readFromCache(pos, future, scanner)) {
+                scheduleChunkRead(pos, future, scanner);
+            }
+        });
         future.thenApply(Function.identity()).orTimeout(60, TimeUnit.SECONDS).exceptionally(throwable -> {
             if (throwable instanceof TimeoutException) {
                 LOGGER.warn("Chunk read at pos {} took too long (> 1min)", new ChunkPos(pos).toLong());
@@ -137,8 +126,16 @@ public class C2MEStorageThread extends Thread {
     }
 
     public void setChunkData(long pos, @Nullable NbtCompound nbt) {
-        this.pendingWriteRequests.add(new WriteRequest(pos, nbt));
-        LockSupport.unpark(this);
+        this.pendingWriteCount.incrementAndGet();
+        this.executor.execute(() -> {
+            this.cache.put(pos, nbt);
+            if (this.writeBacklog.containsKey(pos)) this.pendingWriteCount.decrementAndGet(); // replaced
+            this.writeBacklog.put(pos, nbt);
+        });
+    }
+
+    public int getPendingWriteCount() {
+        return this.pendingWriteCount.get();
     }
 
     public CompletableFuture<Void> flush(boolean sync) {
@@ -149,10 +146,7 @@ public class C2MEStorageThread extends Thread {
         try {
             while (true) {
                 runWriteFutureGC();
-                doPriorityChanges();
                 if (handleTasks()) continue;
-                if (handlePendingReads()) continue;
-                if (handlePendingWrites()) continue;
                 if (writeBacklog()) continue;
 
                 break;
@@ -184,35 +178,25 @@ public class C2MEStorageThread extends Thread {
         return hasWork;
     }
 
-    private boolean handlePendingWrites() {
-        boolean hasWork = false;
-        WriteRequest writeRequest;
-        while ((writeRequest = this.pendingWriteRequests.poll()) != null) {
-            hasWork = true;
-            this.cache.put(writeRequest.pos, writeRequest.nbt);
-            this.writeBacklog.put(writeRequest.pos, writeRequest.nbt);
+    /**
+     * @return whether the request is served from data that is not on disk yet
+     */
+    private boolean readFromCache(long pos, CompletableFuture<NbtCompound> future, @Nullable NbtScanner scanner) {
+        if (!this.cache.containsKey(pos)) return false;
+        final NbtCompound cached = this.cache.get(pos);
+        if (cached == null || scanner == null) {
+            future.complete(cached);
+        } else {
+            GlobalExecutors.executor.execute(() -> {
+                try {
+                    cached.accept(scanner);
+                    future.complete(null);
+                } catch (Throwable t) {
+                    future.completeExceptionally(t);
+                }
+            });
         }
-        return hasWork;
-    }
-
-    private boolean handlePendingReads() {
-        boolean hasWork = false;
-        while (!pendingReadRequests.isEmpty() && readSemaphore.tryAcquire()) {
-            ReadRequest readRequest = this.pendingReadRequests.poll();
-            hasWork = true;
-            assert readRequest != null;
-            final long pos = readRequest.pos;
-            final CompletableFuture<NbtCompound> future = readRequest.future;
-            final NbtScanner scanner = readRequest.scanner;
-            final NbtCompound cached = this.cache.get(pos);
-            if (cached != null) {
-                future.complete(cached);
-                readSemaphore.release();
-                continue;
-            }
-            scheduleChunkRead(pos, future, scanner);
-        }
-        return hasWork;
+        return true;
     }
 
     private boolean writeBacklog() {
@@ -229,31 +213,8 @@ public class C2MEStorageThread extends Thread {
         this.writeFutures.removeIf(CompletableFuture::isDone);
     }
 
-    private long lastRebuild = 0;
-    private long lastPrioritySerial = 0;
-    private final ObjectArrayList<ReadRequest> priorityChangeTmpStorage = new ObjectArrayList<>();
-    private void doPriorityChanges() {
-        if (this.pendingReadRequests instanceof PriorityBlockingQueue<ReadRequest> queue) {
-            final long currentTimeMillis = System.currentTimeMillis();
-            if (currentTimeMillis > lastRebuild + 500) { // at most twice a second
-                lastRebuild = currentTimeMillis;
-                final int currentPrioritySerial = PriorityUtils.priorityChangeSerial();
-                if (this.lastPrioritySerial != currentPrioritySerial) {
-                    this.lastPrioritySerial = currentPrioritySerial;
-                    final long startTime = System.nanoTime();
-                    // re-add locks to reflect priority changes
-                    priorityChangeTmpStorage.clear();
-                    queue.drainTo(priorityChangeTmpStorage);
-                    queue.addAll(priorityChangeTmpStorage);
-                    priorityChangeTmpStorage.clear();
-//                System.out.printf("Did priority changes for %d entries in %.2fms\n", size, (System.nanoTime() - startTime) / 1_000_000.0);
-                }
-            }
-        }
-    }
-
     private void flushBacklog() {
-        while (!this.writeFutures.isEmpty()) {
+        while (!this.writeFutures.isEmpty() || !this.writeBacklog.isEmpty()) {
             while (writeBacklog()) ;
             runWriteFutureGC();
             final CompletableFuture<Void> allFuture = CompletableFuture.allOf(this.writeFutures.stream()
@@ -261,34 +222,19 @@ public class C2MEStorageThread extends Thread {
                     .distinct()
                     .toArray(CompletableFuture[]::new));
             while (!allFuture.isDone()) {
-                handleTasks();
+                if (!handleTasks()) LockSupport.park("Waiting for writes");
             }
             runWriteFutureGC();
         }
     }
 
     private void scheduleChunkRead(long pos, CompletableFuture<NbtCompound> future, NbtScanner scanner) {
-        final NbtCompound cached = this.cache.get(pos);
-        if (cached != null) {
-            if (scanner != null) {
-                cached.accept(scanner);
-                readSemaphore.release();
-                future.complete(null);
-                return;
-            } else {
-                readSemaphore.release();
-                future.complete(cached);
-                return;
-            }
-        }
-
         try {
             final ChunkPos pos1 = new ChunkPos(pos);
             final RegionFile regionFile = ((IRegionBasedStorage) this.storage).invokeGetRegionFile(pos1);
             final DataInputStream chunkInputStream = regionFile.getChunkInputStream(pos1);
             if (chunkInputStream == null) {
                 future.complete(null);
-                readSemaphore.release();
                 return;
             }
             CompletableFuture.supplyAsync(() -> {
@@ -306,19 +252,19 @@ public class C2MEStorageThread extends Thread {
                     return null; // Unreachable anyway
                 }
             }, GlobalExecutors.executor).handle((compound, throwable) -> {
-                readSemaphore.release();
                 if (throwable != null) future.completeExceptionally(throwable);
                 else future.complete(compound);
                 return null;
             });
         } catch (Throwable t) {
-            readSemaphore.release();
             future.completeExceptionally(t);
         }
     }
 
     private void writeChunk(long pos, NbtCompound nbt) {
         if (nbt == null) {
+            this.pendingWriteCount.decrementAndGet();
+            if (this.cache.get(pos) != null) return; // superseded by a newer write
             try {
                 final ChunkPos pos1 = new ChunkPos(pos);
                 final RegionFile regionFile = ((IRegionBasedStorage) this.storage).invokeGetRegionFile(pos1);
@@ -326,6 +272,7 @@ public class C2MEStorageThread extends Thread {
             } catch (Throwable t) {
                 LOGGER.error("Error writing chunk %s".formatted(new ChunkPos(pos)), t);
             }
+            this.cache.remove(pos);
         } else {
             final CompletableFuture<Void> future = CompletableFuture.supplyAsync(() -> {
                 try {
@@ -356,26 +303,16 @@ public class C2MEStorageThread extends Thread {
                     } catch (Throwable t) {
                         SneakyThrow.sneaky(t);
                     }
+                    this.cache.remove(pos); // must not evict a newer write that is still in progress
                 }
             }, this.executor).handleAsync((unused, throwable) -> {
                 if (throwable != null) LOGGER.error("Error writing chunk %s".formatted(new ChunkPos(pos)), throwable);
                 // TODO error retry
-
-                this.cache.remove(pos);
+                this.pendingWriteCount.decrementAndGet();
                 return null;
             }, this.executor);
             this.writeFutures.add(future);
         }
-    }
-
-    private record ReadRequest(long pos, CompletableFuture<NbtCompound> future, @Nullable NbtScanner scanner, @Nullable IntSupplier priorityProvider) implements Comparable<ReadRequest> {
-        @Override
-        public int compareTo(@NotNull C2MEStorageThread.ReadRequest o) {
-            return Integer.compare(this.priorityProvider != null ? this.priorityProvider.getAsInt() : 0, o.priorityProvider != null ? o.priorityProvider.getAsInt() : 0);
-        }
-    }
-
-    private record WriteRequest(long pos, NbtCompound nbt) {
     }
 
 }

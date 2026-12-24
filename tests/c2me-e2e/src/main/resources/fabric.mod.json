@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "c2me-e2e",
+  "version": "${version}",
+  "authors": [
+    "ishland"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "mixins": [
+    "c2me-e2e.mixins.json"
+  ]
+}

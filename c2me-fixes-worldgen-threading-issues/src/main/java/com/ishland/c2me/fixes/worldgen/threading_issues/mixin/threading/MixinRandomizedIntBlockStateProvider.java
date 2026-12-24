@@ -1,25 +1,49 @@
 package com.ishland.c2me.fixes.worldgen.threading_issues.mixin.threading;
 
+import net.minecraft.block.BlockState;
 import net.minecraft.state.property.IntProperty;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.intprovider.IntProvider;
+import net.minecraft.util.math.random.Random;
+import net.minecraft.world.gen.stateprovider.BlockStateProvider;
 import net.minecraft.world.gen.stateprovider.RandomizedIntBlockStateProvider;
 import org.jetbrains.annotations.Nullable;
-import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(RandomizedIntBlockStateProvider.class)
-public class MixinRandomizedIntBlockStateProvider {
+public abstract class MixinRandomizedIntBlockStateProvider {
 
     @Shadow @Nullable private IntProperty property;
 
-    @Redirect(method = "getBlockState", at = @At(value = "FIELD", target = "Lnet/minecraft/world/gen/stateprovider/RandomizedIntBlockStateProvider;property:Lnet/minecraft/state/property/IntProperty;", opcode = Opcodes.PUTFIELD))
-    private void redirectGetProperty(RandomizedIntBlockStateProvider randomizedIntBlockStateProvider, IntProperty value) {
-        if (this.property != null) System.err.println("Detected different property settings in RandomizedIntBlockStateProvider! Expected " + this.property + " but got " + value);
-        synchronized (this) {
-            this.property = value;
+    @Shadow @Final private BlockStateProvider source;
+
+    @Shadow @Final private String propertyName;
+
+    @Shadow @Final private IntProvider values;
+
+    @Shadow
+    private static IntProperty getIntPropertyByName(BlockState state, String propertyName) {
+        throw new AbstractMethodError();
+    }
+
+    /**
+     * @author ishland
+     * @reason the property can be replaced by another thread between checking and using it
+     */
+    @Overwrite
+    public BlockState getBlockState(Random random, BlockPos pos) {
+        // TODO [VanillaCopy]
+        final BlockState blockState = this.source.getBlockState(random, pos);
+        IntProperty property = this.property; // used as cache only
+        if (property == null || !blockState.contains(property)) {
+            property = getIntPropertyByName(blockState, this.propertyName);
+            this.property = property;
         }
+
+        return blockState.with(property, this.values.get(random));
     }
 
 }

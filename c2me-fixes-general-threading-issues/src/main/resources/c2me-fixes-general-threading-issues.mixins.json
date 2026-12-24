@@ -7,6 +7,9 @@
     "MixinChunkHolder",
     "MixinChunkTicketManager",
     "MixinThreadedAnvilChunkStorage",
-    "asynccatchers.MixinServerChunkManager"
+    "asynccatchers.MixinServerChunkManager",
+    "asynccatchers.MixinMinecraftServer",
+    "asynccatchers.MixinThreadedAnvilChunkStorage",
+    "shutdown.MixinMinecraftServer"
   ]
 }

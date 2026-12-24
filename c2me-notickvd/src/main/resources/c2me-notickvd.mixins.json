@@ -6,9 +6,11 @@
   "mixins": [
     "MixinChunkHolder",
     "MixinChunkTicketManager",
+    "MixinChunkTicketManagerNearbyChunkTicketUpdater",
     "MixinPlayerManager",
     "MixinServerChunkManager",
     "MixinThreadedAnvilChunkStorage",
-    "MixinWorld"
+    "MixinWorld",
+    "MixinWorldChunk"
   ]
 }

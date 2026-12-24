@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        testTask: [runTestC2MEServer]
+        testTask: [runTestC2MEServer, runE2eC2MEServer]
 
     steps:
     - uses: actions/checkout@v2
@@ -24,16 +24,6 @@ jobs:
         distribution: 'zulu'
         java-version: 17
         java-package: jdk
-        
-    - uses: actions/cache@v2
-      with:
-        path: |
-          ~/.gradle/caches
-          ~/.gradle/wrapper
-          ./.gradle/loom-cache
-        key: ${{ runner.os }}-gradle4-test-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-        restore-keys: |
-          ${{ runner.os }}-gradle4-test-
         
     - name: Test C2ME
       run: |

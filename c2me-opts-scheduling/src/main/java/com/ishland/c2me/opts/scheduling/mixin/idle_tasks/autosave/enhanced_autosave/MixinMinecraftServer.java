@@ -4,47 +4,44 @@ import com.ishland.c2me.opts.scheduling.common.idle_tasks.IThreadedAnvilChunkSto
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTask;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Util;
 import net.minecraft.util.thread.ReentrantThreadExecutor;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(MinecraftServer.class)
 public abstract class MixinMinecraftServer extends ReentrantThreadExecutor<ServerTask> {
 
-    @Shadow protected abstract boolean shouldKeepTicking();
-
     @Shadow public abstract Iterable<ServerWorld> getWorlds();
+
+    @Shadow private long timeReference;
+
+    @Shadow private boolean waitingForNextTick;
+
+    @Shadow private long nextTickTimestamp;
 
     public MixinMinecraftServer(String string) {
         super(string);
     }
 
-    /**
-     * @author ishland
-     * @reason improve task execution when waiting for next tick
-     */
-    @Overwrite
-    private boolean runOneTask() {
-        if (super.runTask()) {
-            return true;
-        } else {
-            boolean hasWork = false;
-            if (this.shouldKeepTicking()) {
-                for(ServerWorld serverWorld : this.getWorlds()) {
-                    if (serverWorld.getChunkManager().executeQueuedTasks()) hasWork = true;
-                }
-            }
+    @Unique
+    private boolean c2me$shouldKeepSavingChunks() {
+        // vanilla shouldKeepTicking(), but reserving 1ms as saving a chunk takes a while
+        return this.hasRunningTasks() || Util.getMeasuringTimeMs() < (this.waitingForNextTick ? this.nextTickTimestamp : this.timeReference) - 1L;
+    }
 
-            if (!hasWork && this.shouldKeepTicking()) {
-                for (ServerWorld serverWorld : this.getWorlds()) {
-                    if (this.shouldKeepTicking()) {
-                        hasWork = ((IThreadedAnvilChunkStorage) serverWorld.getChunkManager().threadedAnvilChunkStorage).runOneChunkAutoSave();
-                    }
-                }
+    @Inject(method = "runOneTask", at = @At("RETURN"), cancellable = true)
+    private void saveChunksWhenIdle(CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ() || !this.c2me$shouldKeepSavingChunks()) return;
+        for (ServerWorld serverWorld : this.getWorlds()) {
+            if (((IThreadedAnvilChunkStorage) serverWorld.getChunkManager().threadedAnvilChunkStorage).c2me$runOneChunkAutoSave()) {
+                cir.setReturnValue(true);
+                return;
             }
-
-            return hasWork;
         }
     }
 
